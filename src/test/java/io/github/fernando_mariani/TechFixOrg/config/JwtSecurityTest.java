@@ -2,6 +2,7 @@ package io.github.fernando_mariani.TechFixOrg.config;
 
 import io.github.fernando_mariani.TechFixOrg.controller.PedidosController;
 import io.github.fernando_mariani.TechFixOrg.controller.AdminController;
+import io.github.fernando_mariani.TechFixOrg.controller.AuthController;
 import io.github.fernando_mariani.TechFixOrg.controller.TecnicoController;
 import io.github.fernando_mariani.TechFixOrg.controller.UsuariosController;
 import io.github.fernando_mariani.TechFixOrg.entity.PedidosEntity.Categoria;
@@ -9,14 +10,17 @@ import io.github.fernando_mariani.TechFixOrg.entity.TecnicoEntity;
 import io.github.fernando_mariani.TechFixOrg.enums.Role;
 import io.github.fernando_mariani.TechFixOrg.mapper.UsuariosMapperImpl;
 import io.github.fernando_mariani.TechFixOrg.service.AdminService;
+import io.github.fernando_mariani.TechFixOrg.service.AuthService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
 import io.github.fernando_mariani.TechFixOrg.entity.UsuariosEntity;
 import io.github.fernando_mariani.TechFixOrg.repository.UsuariosRepository;
 import io.github.fernando_mariani.TechFixOrg.repository.TecnicoRepository;
+import io.github.fernando_mariani.TechFixOrg.repository.TokenRevogadoRepository;
 import io.github.fernando_mariani.TechFixOrg.service.PedidosService;
 import io.github.fernando_mariani.TechFixOrg.service.TokenService;
+import io.github.fernando_mariani.TechFixOrg.service.TokenBlacklistService;
 import io.github.fernando_mariani.TechFixOrg.service.TecnicoService;
 import io.github.fernando_mariani.TechFixOrg.service.TokenTecnicoService;
 import io.github.fernando_mariani.TechFixOrg.service.UsuarioDetailsService;
@@ -30,6 +34,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,14 +43,15 @@ import java.util.UUID;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @WebMvcTest(controllers = {PedidosController.class, AdminController.class, TecnicoController.class,
-        UsuariosController.class},
+        UsuariosController.class, AuthController.class},
         properties = "security.jwt.secret=segredo-de-testes-com-pelo-menos-32-bytes")
 @Import({SecurityConfiguration.class, JwtConfiguration.class, JwtUserAuthenticationConverter.class,
-        UsuarioDetailsService.class, TokenService.class, TecnicoService.class,
+        UsuarioDetailsService.class, TokenService.class, TokenBlacklistService.class, TecnicoService.class,
         UsuariosService.class, UsuariosMapperImpl.class, UsuariosValidation.class,
         io.github.fernando_mariani.TechFixOrg.service.RateLimitService.class})
 class JwtSecurityTest {
@@ -63,6 +70,10 @@ class JwtSecurityTest {
     private TecnicoRepository tecnicoRepository;
     @MockitoBean
     private TokenTecnicoService tokenTecnicoService;
+    @MockitoBean
+    private AuthService authService;
+    @MockitoBean
+    private TokenRevogadoRepository tokenRevogadoRepository;
 
     @ParameterizedTest
     @EnumSource(Role.class)
@@ -162,8 +173,37 @@ class JwtSecurityTest {
         mvc.perform(get("/pedidos")).andExpect(status().isUnauthorized());
         mvc.perform(get("/tecnico/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/usuarios/me")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/logout")).andExpect(status().isUnauthorized());
         verifyNoInteractions(pedidosService);
         verifyNoInteractions(tecnicoRepository);
+    }
+
+    @Test
+    void deveRevogarSomenteOTokenEnviadoNoLogout() throws Exception {
+        var usuario = usuarioExcluido(UUID.randomUUID());
+        usuario.setSenha("hash");
+        when(repository.findById(usuario.getId())).thenReturn(Optional.of(usuario));
+        var token = tokenService.gerar(usuario);
+        var outraSessao = tokenService.gerar(usuario);
+        String bearer = "Bearer " + token.getTokenValue();
+        var tokensRevogados = new HashSet<String>();
+        when(tokenRevogadoRepository.existsById(anyString()))
+                .thenAnswer(chamada -> tokensRevogados.contains(chamada.getArgument(0, String.class)));
+        doAnswer(chamada -> {
+            tokensRevogados.add(chamada.getArgument(0, String.class));
+            return null;
+        }).when(tokenRevogadoRepository).inserirSeAusente(anyString(), any(Instant.class));
+
+        mvc.perform(get("/usuarios/me").header("Authorization", bearer))
+                .andExpect(status().isOk());
+        mvc.perform(post("/auth/logout").header("Authorization", bearer))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/usuarios/me").header("Authorization", bearer))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/usuarios/me").header("Authorization", "Bearer " + outraSessao.getTokenValue()))
+                .andExpect(status().isOk());
+
+        verify(tokenRevogadoRepository).inserirSeAusente(token.getId(), token.getExpiresAt());
     }
 
     @Test

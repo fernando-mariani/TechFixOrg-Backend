@@ -1,5 +1,6 @@
 package io.github.fernando_mariani.TechFixOrg.config;
 
+import io.github.fernando_mariani.TechFixOrg.service.TokenBlacklistService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,7 +36,7 @@ public class JwtConfiguration {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(SecretKey jwtSecretKey) {
+    public JwtDecoder jwtDecoder(SecretKey jwtSecretKey, TokenBlacklistService tokenBlacklistService) {
         var decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
@@ -49,10 +50,18 @@ public class JwtConfiguration {
             }
             return OAuth2TokenValidatorResult.success();
         };
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+        var validadores = new DelegatingOAuth2TokenValidator<>(
                 new JwtTimestampValidator(Duration.ZERO),
                 new JwtIssuerValidator(ISSUER),
-                claimsObrigatorios));
+                claimsObrigatorios);
+        decoder.setJwtValidator(jwt -> {
+            var resultado = validadores.validate(jwt);
+            if (resultado.hasErrors() || !tokenBlacklistService.estaRevogado(jwt)) {
+                return resultado;
+            }
+            return OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "Token revogado.", null));
+        });
         return decoder;
     }
 }

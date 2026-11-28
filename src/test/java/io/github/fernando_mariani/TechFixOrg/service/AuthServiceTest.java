@@ -47,7 +47,7 @@ class AuthServiceTest {
         when(repository.findByEmailIgnoreCase("MARIA@example.com")).thenReturn(Optional.of(usuario));
 
         var response = service.login(new LoginDTO("MARIA@example.com", "senha-segura"), "192.0.2.1");
-        var jwt = jwtConfiguration.jwtDecoder(key).decode(response.token());
+        var jwt = jwtConfiguration.jwtDecoder(key, mock(TokenBlacklistService.class)).decode(response.token());
         assertEquals(usuario.getId().toString(), jwt.getSubject());
         assertEquals(usuario.getId().toString(), jwt.getClaimAsString("id"));
         assertEquals(usuario.getNome(), jwt.getClaimAsString("nome"));
