@@ -4,7 +4,6 @@ import io.github.fernando_mariani.TechFixOrg.entity.PedidosEntity;
 import io.github.fernando_mariani.TechFixOrg.exceptions.AcaoInvalida;
 import io.github.fernando_mariani.TechFixOrg.exceptions.NaoEncontrado;
 import io.github.fernando_mariani.TechFixOrg.repository.PedidosRepository;
-import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 import jakarta.mail.MessagingException;
 import org.springframework.mail.MailPreparationException;
@@ -13,6 +12,9 @@ import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.text.NumberFormat;
 import java.util.Locale;
@@ -138,6 +140,48 @@ public class EmailService {
                 """.formatted(HtmlUtils.htmlEscape(usuario.getNome()), HtmlUtils.htmlEscape(link));
 
         enviarMensagem(usuario.getEmail(), "TechFixOrg - Conclua seu cadastro como técnico", texto, html);
+    }
+
+    @TransactionalEventListener
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public void notificarPedidoConfirmado(ConfirmacaoPedidoService.PedidoConfirmado evento) {
+        enviarPedidoPendenteAoTecnico(evento.pedidoId());
+    }
+
+    @Transactional(readOnly = true)
+    public void enviarPedidoPendenteAoTecnico(UUID pedidoId) {
+        var pedido = pedidosRepository.findById(pedidoId)
+                .orElseThrow(() -> new NaoEncontrado("Pedido com ID " + pedidoId + " não encontrado."));
+        var tecnico = pedido.getTecnico();
+        if (tecnico == null || tecnico.getUsuario() == null) {
+            throw new AcaoInvalida("O pedido " + pedidoId + " precisa de um técnico cadastrado para enviar o aviso.");
+        }
+        String emailTecnico = tecnico.getUsuario().getEmail();
+        if (emailTecnico == null || emailTecnico.isBlank()) {
+            throw new AcaoInvalida("O e-mail do técnico é obrigatório para avisar sobre o pedido " + pedidoId + ".");
+        }
+
+        String texto = """
+                Olá, %s!
+
+                O cliente confirmou o pedido de conserto abaixo. Ele está pendente e atribuído a você.
+                Pedido: %s
+                Título: %s
+
+                Atenciosamente,
+                Equipe TechFixOrg
+                """.formatted(tecnico.getNome(), pedidoId, pedido.getTitulo());
+        String html = """
+                <!doctype html>
+                <html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#1f2937">
+                <p>Olá, %s!</p>
+                <p>O cliente confirmou o pedido de conserto abaixo. Ele está pendente e atribuído a você.</p>
+                <p>Pedido: %s<br>Título: %s</p>
+                <p>Atenciosamente,<br>Equipe TechFixOrg</p>
+                </body></html>
+                """.formatted(HtmlUtils.htmlEscape(tecnico.getNome()), pedidoId, HtmlUtils.htmlEscape(pedido.getTitulo()));
+
+        enviarMensagem(emailTecnico, "TechFixOrg - Novo pedido pendente", texto, html);
     }
 
     public void enviarPedidoPronto(PedidosEntity pedido) {

@@ -8,6 +8,7 @@ import io.github.fernando_mariani.TechFixOrg.exceptions.RegistroDuplicado;
 import io.github.fernando_mariani.TechFixOrg.repository.ConfirmacaoPedidoRepository;
 import io.github.fernando_mariani.TechFixOrg.repository.PedidosRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -20,18 +21,24 @@ class ConfirmacaoPedidoServiceTest {
 
     private final ConfirmacaoPedidoRepository repository = mock(ConfirmacaoPedidoRepository.class);
     private final PedidosRepository pedidosRepository = mock(PedidosRepository.class);
-    private final ConfirmacaoPedidoService service = new ConfirmacaoPedidoService(repository, pedidosRepository);
+    private final ApplicationEventPublisher eventos = mock(ApplicationEventPublisher.class);
+    private final ConfirmacaoPedidoService service = new ConfirmacaoPedidoService(repository, pedidosRepository, eventos);
 
     @Test
-    void deveConfirmarPedidoEAlterarStatusParaPendente() {
+    void deveConfirmarPedidoEPublicarEventoUmaUnicaVez() {
         var confirmacao = confirmacaoValida();
+        var pedidoId = confirmacao.getPedido().getId();
 
-        service.confirmar("token", confirmacao.getPedido().getId());
+        service.confirmar("token", pedidoId);
+        assertThrows(AcaoInvalida.class, () -> service.confirmar("token", pedidoId));
 
         assertEquals(PedidosEntity.Status.PENDENTE, confirmacao.getPedido().getStatus());
         assertNotNull(confirmacao.getConfirmadoEm());
-        verify(pedidosRepository).save(confirmacao.getPedido());
-        verify(repository).save(confirmacao);
+        var ordem = inOrder(pedidosRepository, repository, eventos);
+        ordem.verify(pedidosRepository).save(confirmacao.getPedido());
+        ordem.verify(repository).save(confirmacao);
+        ordem.verify(eventos).publishEvent(new ConfirmacaoPedidoService.PedidoConfirmado(pedidoId));
+        verifyNoMoreInteractions(eventos);
     }
 
     @Test
@@ -42,8 +49,9 @@ class ConfirmacaoPedidoServiceTest {
         assertThrows(AcaoInvalida.class, () -> service.confirmar("outro", confirmacao.getPedido().getId()));
 
         assertNull(confirmacao.getConfirmadoEm());
-        verifyNoInteractions(pedidosRepository);
+        verify(pedidosRepository, never()).save(any());
         verify(repository, never()).save(any());
+        verifyNoInteractions(eventos);
     }
 
     @Test
@@ -57,8 +65,9 @@ class ConfirmacaoPedidoServiceTest {
         confirmacao.getPedido().setStatus(PedidosEntity.Status.PRONTO);
         assertThrows(AcaoInvalida.class, () -> service.confirmar("token", confirmacao.getPedido().getId()));
         assertEquals(PedidosEntity.Status.PRONTO, confirmacao.getPedido().getStatus());
-        verifyNoInteractions(pedidosRepository);
+        verify(pedidosRepository, never()).save(any());
         verify(repository, never()).save(any());
+        verifyNoInteractions(eventos);
     }
 
     private ConfirmacaoPedidoEntity confirmacaoValida() {
@@ -69,6 +78,7 @@ class ConfirmacaoPedidoServiceTest {
         confirmacao.setPedido(pedido);
         confirmacao.setTokenHash("token");
         confirmacao.setExpiraEm(OffsetDateTime.now().plusDays(5));
+        when(pedidosRepository.findForUpdateById(pedido.getId())).thenReturn(Optional.of(pedido));
         when(repository.findByTokenHash("token")).thenReturn(Optional.of(confirmacao));
         return confirmacao;
     }

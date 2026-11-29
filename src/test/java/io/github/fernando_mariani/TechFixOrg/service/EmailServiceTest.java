@@ -16,9 +16,15 @@ import jakarta.mail.Part;
 import jakarta.mail.internet.MimeMessage;
 import io.github.fernando_mariani.TechFixOrg.entity.ConfirmacaoPedidoEntity;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.util.Properties;
 import java.util.Optional;
 import java.util.UUID;
@@ -92,6 +98,62 @@ class EmailServiceTest {
     }
 
     @Test
+    void deveAvisarTecnicoDoPedidoConfirmadoNoEmailCadastrado() throws Exception {
+        var pedido = pedido();
+        pedido.setStatus(PedidosEntity.Status.PENDENTE);
+        pedido.setTitulo("Reparo <urgente>");
+        var usuario = new UsuariosEntity();
+        usuario.setEmail("joao@example.com");
+        pedido.getTecnico().setUsuario(usuario);
+        when(repository.findById(pedido.getId())).thenReturn(Optional.of(pedido));
+
+        var dataSource = mock(DataSource.class);
+        when(dataSource.getConnection()).thenAnswer(invocation -> mock(Connection.class));
+        var gerenciador = new DataSourceTransactionManager(dataSource);
+        var evento = new ConfirmacaoPedidoService.PedidoConfirmado(pedido.getId());
+        try (var contexto = new AnnotationConfigApplicationContext()) {
+            contexto.register(ConfiguracaoTransacional.class);
+            contexto.registerBean(DataSourceTransactionManager.class, () -> gerenciador);
+            contexto.registerBean(EmailService.class, () -> service);
+            contexto.refresh();
+
+            var transacao = new TransactionTemplate(gerenciador);
+            transacao.executeWithoutResult(status -> {
+                contexto.publishEvent(evento);
+                status.setRollbackOnly();
+            });
+            verifyNoInteractions(mailSender);
+
+            transacao.executeWithoutResult(status -> {
+                contexto.publishEvent(evento);
+                verifyNoInteractions(mailSender);
+            });
+        }
+
+        var captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender).send(captor.capture());
+        var mensagem = captor.getValue();
+        assertEquals(usuario.getEmail(), mensagem.getAllRecipients()[0].toString());
+        assertEquals("TechFixOrg - Novo pedido pendente", mensagem.getSubject());
+        String corpo = conteudo(mensagem);
+        assertTrue(corpo.contains("Olá, João!"));
+        assertTrue(corpo.contains(pedido.getId().toString()));
+        assertTrue(corpo.contains("Reparo &lt;urgente&gt;"));
+    }
+
+    @Test
+    void deveRejeitarAvisoQuandoTecnicoNaoTemEmailCadastrado() {
+        var pedido = pedido();
+        var usuario = new UsuariosEntity();
+        usuario.setEmail(" ");
+        pedido.getTecnico().setUsuario(usuario);
+        when(repository.findById(pedido.getId())).thenReturn(Optional.of(pedido));
+
+        assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPendenteAoTecnico(pedido.getId()));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
     void deveRejeitarPedidoInexistente() {
         UUID id = UUID.randomUUID();
         when(repository.findById(id)).thenReturn(Optional.empty());
@@ -124,10 +186,11 @@ class EmailServiceTest {
     }
 
     private String conteudo(Part parte) throws Exception {
-        if (parte.isMimeType("text/*")) {
-            return (String) parte.getContent();
+        var conteudo = parte.getContent();
+        if (conteudo instanceof String texto) {
+            return texto;
         }
-        if (parte.getContent() instanceof Multipart multipart) {
+        if (conteudo instanceof Multipart multipart) {
             var texto = new StringBuilder();
             for (int i = 0; i < multipart.getCount(); i++) {
                 texto.append(conteudo(multipart.getBodyPart(i)));
@@ -149,5 +212,9 @@ class EmailServiceTest {
         pedido.setTecnico(tecnico);
         pedido.setPreco(new BigDecimal("150.50"));
         return pedido;
+    }
+
+    @EnableTransactionManagement
+    static class ConfiguracaoTransacional {
     }
 }

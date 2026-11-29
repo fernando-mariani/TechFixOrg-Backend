@@ -8,6 +8,7 @@ import io.github.fernando_mariani.TechFixOrg.exceptions.RegistroDuplicado;
 import io.github.fernando_mariani.TechFixOrg.repository.ConfirmacaoPedidoRepository;
 import io.github.fernando_mariani.TechFixOrg.repository.PedidosRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +23,10 @@ public class ConfirmacaoPedidoService {
 
     private final ConfirmacaoPedidoRepository repository;
     private final PedidosRepository pedidosRepository;
+    private final ApplicationEventPublisher eventos;
     private final SecureRandom random = new SecureRandom();
+
+    public record PedidoConfirmado(UUID pedidoId) {}
 
     @Transactional
     public void confirmar(String token, UUID pedidoId) {
@@ -30,6 +34,8 @@ public class ConfirmacaoPedidoService {
             throw new AcaoInvalida("Token e ID do pedido são obrigatórios.");
         }
 
+        var pedido = pedidosRepository.findForUpdateById(pedidoId)
+                .orElseThrow(() -> new AcaoInvalida("Token inválido para o pedido informado."));
         var confirmacao = repository.findByTokenHash(token)
                 .filter(registro -> pedidoId.equals(registro.getPedido().getId()))
                 .orElseThrow(() -> new AcaoInvalida("Token inválido para o pedido informado."));
@@ -44,9 +50,10 @@ public class ConfirmacaoPedidoService {
         }
 
         confirmacao.setConfirmadoEm(agora);
-        confirmacao.getPedido().setStatus(PedidosEntity.Status.PENDENTE);
-        pedidosRepository.save(confirmacao.getPedido());
+        pedido.setStatus(PedidosEntity.Status.PENDENTE);
+        pedidosRepository.save(pedido);
         repository.save(confirmacao);
+        eventos.publishEvent(new PedidoConfirmado(pedidoId));
     }
 
     @Transactional(readOnly = true)

@@ -3,6 +3,7 @@ package io.github.fernando_mariani.TechFixOrg.config;
 import io.github.fernando_mariani.TechFixOrg.controller.PedidosController;
 import io.github.fernando_mariani.TechFixOrg.controller.AdminController;
 import io.github.fernando_mariani.TechFixOrg.controller.AuthController;
+import io.github.fernando_mariani.TechFixOrg.controller.GerenteController;
 import io.github.fernando_mariani.TechFixOrg.controller.TecnicoController;
 import io.github.fernando_mariani.TechFixOrg.controller.UsuariosController;
 import io.github.fernando_mariani.TechFixOrg.entity.PedidosEntity.Categoria;
@@ -11,6 +12,7 @@ import io.github.fernando_mariani.TechFixOrg.enums.Role;
 import io.github.fernando_mariani.TechFixOrg.mapper.UsuariosMapperImpl;
 import io.github.fernando_mariani.TechFixOrg.service.AdminService;
 import io.github.fernando_mariani.TechFixOrg.service.AuthService;
+import io.github.fernando_mariani.TechFixOrg.service.GerenteService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
@@ -48,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @WebMvcTest(controllers = {PedidosController.class, AdminController.class, TecnicoController.class,
-        UsuariosController.class, AuthController.class},
+        UsuariosController.class, AuthController.class, GerenteController.class},
         properties = "security.jwt.secret=segredo-de-testes-com-pelo-menos-32-bytes")
 @Import({SecurityConfiguration.class, JwtConfiguration.class, JwtUserAuthenticationConverter.class,
         UsuarioDetailsService.class, TokenService.class, TokenBlacklistService.class, TecnicoService.class,
@@ -64,6 +66,8 @@ class JwtSecurityTest {
     private PedidosService pedidosService;
     @MockitoBean
     private AdminService adminService;
+    @MockitoBean
+    private GerenteService gerenteService;
     @MockitoBean
     private UsuariosRepository repository;
     @MockitoBean
@@ -157,6 +161,36 @@ class JwtSecurityTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void devePermitirAtribuicaoDePedidosSomenteParaAdminEGerente(Role role) throws Exception {
+        var usuario = usuarioExcluido(UUID.randomUUID());
+        usuario.setSenha("hash");
+        usuario.setRole(role);
+        when(repository.findById(usuario.getId())).thenReturn(Optional.of(usuario));
+        String bearer = "Bearer " + tokenService.gerar(usuario).getTokenValue();
+        UUID pedidoId = UUID.randomUUID();
+        UUID tecnicoId = UUID.randomUUID();
+        boolean podeAtribuir = role == Role.ADMIN || role == Role.GERENTE;
+
+        mvc.perform(get("/gerente/tecnicos").header("Authorization", bearer))
+                .andExpect(status().is(podeAtribuir ? 200 : 403));
+        mvc.perform(patch("/gerente/pedido/atribuir/{id}", pedidoId)
+                        .header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tecnicoId":"%s","preco":125.90}
+                                """.formatted(tecnicoId)))
+                .andExpect(status().is(podeAtribuir ? 200 : 403));
+
+        if (podeAtribuir) {
+            verify(gerenteService).listarTecnicos();
+            verify(gerenteService).atribuirPedido(eq(pedidoId), any());
+        } else {
+            verifyNoInteractions(gerenteService);
+        }
+    }
+
     @Test
     void deveCriarUmaUnicaAuthoritySemPrefixo() {
         var usuario = new UsuariosEntity();
@@ -171,6 +205,9 @@ class JwtSecurityTest {
     @Test
     void deveRejeitarRequisicaoSemToken() throws Exception {
         mvc.perform(get("/pedidos")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/gerente/tecnicos")).andExpect(status().isUnauthorized());
+        mvc.perform(patch("/gerente/pedido/atribuir/{id}", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
         mvc.perform(get("/tecnico/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/usuarios/me")).andExpect(status().isUnauthorized());
         mvc.perform(post("/auth/logout")).andExpect(status().isUnauthorized());
