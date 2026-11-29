@@ -4,6 +4,7 @@ import io.github.fernando_mariani.TechFixOrg.config.JwtUserAuthenticationConvert
 import io.github.fernando_mariani.TechFixOrg.config.SecurityConfiguration;
 import io.github.fernando_mariani.TechFixOrg.exceptions.AcaoInvalida;
 import io.github.fernando_mariani.TechFixOrg.exceptions.NaoEncontrado;
+import io.github.fernando_mariani.TechFixOrg.exceptions.RegistroDuplicado;
 import io.github.fernando_mariani.TechFixOrg.service.EmailService;
 import io.github.fernando_mariani.TechFixOrg.service.RateLimitService;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @WebMvcTest(EmailController.class)
 @Import(SecurityConfiguration.class)
@@ -40,23 +42,24 @@ class EmailControllerTest {
     @Test
     void deveEnviarEmailDoPedido() throws Exception {
         UUID id = UUID.randomUUID();
-        mvc.perform(post("/email/enviar").param("id", id.toString()).with(jwt()).with(csrf()))
+        mvc.perform(post("/email/enviar/{id}", id).with(jwt()).with(csrf()))
                 .andExpect(status().isNoContent());
         verify(emailService).enviarDetalhesPedido(id);
     }
 
     @Test
     void deveRejeitarIdInvalidoOuAusente() throws Exception {
-        mvc.perform(post("/email/enviar").param("id", "invalido").with(jwt()).with(csrf()))
-                .andExpect(status().isBadRequest());
+        mvc.perform(post("/email/enviar/{id}", "invalido").with(jwt()).with(csrf()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value("O parâmetro 'id' possui um formato inválido."));
         mvc.perform(post("/email/enviar").with(jwt()).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
         verifyNoInteractions(emailService);
     }
 
     @Test
     void deveRejeitarRequisicaoNaoAutenticada() throws Exception {
-        mvc.perform(post("/email/enviar").param("id", UUID.randomUUID().toString()).with(csrf()))
+        mvc.perform(post("/email/enviar/{id}", UUID.randomUUID()).with(csrf()))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(emailService);
     }
@@ -65,7 +68,7 @@ class EmailControllerTest {
     void deveRetornarNaoEncontradoParaPedidoInexistente() throws Exception {
         UUID id = UUID.randomUUID();
         doThrow(new NaoEncontrado("Pedido não encontrado.")).when(emailService).enviarDetalhesPedido(id);
-        mvc.perform(post("/email/enviar").param("id", id.toString()).with(jwt()).with(csrf()))
+        mvc.perform(post("/email/enviar/{id}", id).with(jwt()).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
@@ -73,7 +76,17 @@ class EmailControllerTest {
     void deveRejeitarPedidoIncompleto() throws Exception {
         UUID id = UUID.randomUUID();
         doThrow(new AcaoInvalida("Preencha o agendamento.")).when(emailService).enviarDetalhesPedido(id);
-        mvc.perform(post("/email/enviar").param("id", id.toString()).with(jwt()).with(csrf()))
+        mvc.perform(post("/email/enviar/{id}", id).with(jwt()).with(csrf()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deveRetornarConflitoQuandoJaExisteConfirmacaoValida() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new RegistroDuplicado("Confirmação existente."))
+                .when(emailService).enviarDetalhesPedido(id);
+
+        mvc.perform(post("/email/enviar/{id}", id).with(jwt()).with(csrf()))
+                .andExpect(status().isConflict());
     }
 }

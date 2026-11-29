@@ -2,7 +2,7 @@ spring:
   application:
     name: TechFixOrg
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/library}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/techfixdb}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver

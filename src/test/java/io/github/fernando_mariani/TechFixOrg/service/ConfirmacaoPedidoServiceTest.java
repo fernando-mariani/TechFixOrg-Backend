@@ -44,14 +44,26 @@ class ConfirmacaoPedidoServiceTest {
     @Test
     void deveRejeitarTokenDeOutroPedidoOuInexistente() {
         var confirmacao = confirmacaoValida();
+        var outroPedido = new PedidosEntity();
+        outroPedido.setId(UUID.randomUUID());
+        when(pedidosRepository.findForUpdateById(outroPedido.getId())).thenReturn(Optional.of(outroPedido));
 
-        assertThrows(AcaoInvalida.class, () -> service.confirmar("token", UUID.randomUUID()));
+        assertThrows(AcaoInvalida.class, () -> service.confirmar("token", outroPedido.getId()));
         assertThrows(AcaoInvalida.class, () -> service.confirmar("outro", confirmacao.getPedido().getId()));
+        assertThrows(AcaoInvalida.class, () -> service.confirmar("token", UUID.randomUUID()));
 
         assertNull(confirmacao.getConfirmadoEm());
         verify(pedidosRepository, never()).save(any());
         verify(repository, never()).save(any());
         verifyNoInteractions(eventos);
+    }
+
+    @Test
+    void deveRejeitarConfirmacaoSemTokenOuIdAntesDeConsultarRepositorios() {
+        assertThrows(AcaoInvalida.class, () -> service.confirmar(null, UUID.randomUUID()));
+        assertThrows(AcaoInvalida.class, () -> service.confirmar(" ", UUID.randomUUID()));
+        assertThrows(AcaoInvalida.class, () -> service.confirmar("token", null));
+        verifyNoInteractions(repository, pedidosRepository, eventos);
     }
 
     @Test

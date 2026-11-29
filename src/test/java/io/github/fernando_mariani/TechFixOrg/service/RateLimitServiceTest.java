@@ -65,6 +65,17 @@ class RateLimitServiceTest {
         assertEquals(5, aceitas.get());
     }
 
+    @Test
+    void deveRejeitarLimitesEJanelasInvalidas() {
+        var clock = new TestClock();
+        var janela = Duration.ofSeconds(1);
+        assertThrows(IllegalArgumentException.class, () -> new RateLimitService.WindowLimiter(0, janela, 10, clock));
+        assertThrows(IllegalArgumentException.class, () -> new RateLimitService.WindowLimiter(1, janela, 0, clock));
+        for (var duracao : new Duration[]{janela.negated(), Duration.ZERO, Duration.ofNanos(1)}) {
+            assertThrows(IllegalArgumentException.class, () -> new RateLimitService.WindowLimiter(1, duracao, 10, clock));
+        }
+    }
+
     private static class TestClock extends Clock {
         private Instant agora = Instant.parse("2026-01-01T00:00:00Z");
         public ZoneId getZone() { return ZoneOffset.UTC; }

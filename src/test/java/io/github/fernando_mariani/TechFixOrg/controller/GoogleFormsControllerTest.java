@@ -4,6 +4,7 @@ import io.github.fernando_mariani.TechFixOrg.config.JwtUserAuthenticationConvert
 import io.github.fernando_mariani.TechFixOrg.config.SecurityConfiguration;
 import io.github.fernando_mariani.TechFixOrg.service.RateLimitService;
 import io.github.fernando_mariani.TechFixOrg.service.PedidosService;
+import io.github.fernando_mariani.TechFixOrg.service.EmailService;
 import io.github.fernando_mariani.TechFixOrg.validations.PedidosValidation;
 import io.github.fernando_mariani.TechFixOrg.mapper.PedidosMapperImpl;
 import io.github.fernando_mariani.TechFixOrg.repository.PedidosRepository;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
@@ -37,6 +39,8 @@ class GoogleFormsControllerTest {
     private JwtUserAuthenticationConverter converter;
     @MockitoBean
     private RateLimitService rateLimitService;
+    @MockitoBean
+    private EmailService emailService;
     @MockitoBean
     private PedidosRepository pedidosRepository;
     @MockitoBean
@@ -93,6 +97,24 @@ class GoogleFormsControllerTest {
         verifyNoInteractions(pedidosRepository);
     }
 
+    @Test
+    void deveRejeitarIntegracaoQuandoChaveConfiguradaEstaEmBranco() throws Exception {
+        var service = mock(PedidosService.class);
+        var mvcSemChave = MockMvcBuilders.standaloneSetup(new GoogleFormsController(" ", service)).build();
+
+        mvcSemChave.perform(post("/integracoes/forms").header("X-Integration-Key", " "))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void deveRejeitarJsonMalformadoAntesDeConsultarRepositorio() throws Exception {
+        mvc.perform(post("/integracoes/forms").header("X-Integration-Key", "chave-forms-teste")
+                        .contentType("application/json").content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value("Corpo da requisição inválido. Envie um JSON válido."));
+        verifyNoInteractions(pedidosRepository);
+    }
     @Test
     void deveRejeitarCamposObrigatoriosAusentes() throws Exception {
         mvc.perform(post("/integracoes/forms").header("X-Integration-Key", "chave-forms-teste")

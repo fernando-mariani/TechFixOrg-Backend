@@ -10,6 +10,7 @@ import io.github.fernando_mariani.TechFixOrg.repository.PedidosRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mail.MailSendException;
+import org.springframework.mail.MailPreparationException;
 import jakarta.mail.Session;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
@@ -145,11 +146,13 @@ class EmailServiceTest {
     void deveRejeitarAvisoQuandoTecnicoNaoTemEmailCadastrado() {
         var pedido = pedido();
         var usuario = new UsuariosEntity();
-        usuario.setEmail(" ");
         pedido.getTecnico().setUsuario(usuario);
         when(repository.findById(pedido.getId())).thenReturn(Optional.of(pedido));
 
-        assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPendenteAoTecnico(pedido.getId()));
+        for (String email : new String[]{null, " "}) {
+            usuario.setEmail(email);
+            assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPendenteAoTecnico(pedido.getId()));
+        }
         verifyNoInteractions(mailSender);
     }
 
@@ -158,23 +161,90 @@ class EmailServiceTest {
         UUID id = UUID.randomUUID();
         when(repository.findById(id)).thenReturn(Optional.empty());
         assertThrows(NaoEncontrado.class, () -> service.enviarDetalhesPedido(id));
+        assertThrows(NaoEncontrado.class, () -> service.enviarPedidoPendenteAoTecnico(id));
         verifyNoInteractions(mailSender);
     }
 
     @Test
     void deveRejeitarAgendamentoIncompleto() {
-        for (String campo : new String[]{"tecnico", "tecnicoEmBranco", "preco", "email"}) {
+        for (String campo : new String[]{"tecnico", "nomeNulo", "tecnicoEmBranco", "preco", "emailNulo", "email"}) {
             var pedido = pedido();
             switch (campo) {
                 case "tecnico" -> pedido.setTecnico(null);
+                case "nomeNulo" -> pedido.getTecnico().setNome(null);
                 case "tecnicoEmBranco" -> pedido.getTecnico().setNome(" ");
                 case "preco" -> pedido.setPreco(null);
+                case "emailNulo" -> pedido.setEmailCliente(null);
                 case "email" -> pedido.setEmailCliente(" ");
             }
             when(repository.findById(pedido.getId())).thenReturn(Optional.of(pedido));
             assertThrows(AcaoInvalida.class, () -> service.enviarDetalhesPedido(pedido.getId()));
         }
         verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void deveRejeitarConviteSemEmailCadastrado() {
+        var usuario = new UsuariosEntity();
+        usuario.setId(UUID.randomUUID());
+        var token = new TokenTecnicoEntity();
+        token.setUsuario(usuario);
+        when(tokenTecnicoService.criar(usuario.getId())).thenReturn(token);
+
+        for (String email : new String[]{null, " "}) {
+            usuario.setEmail(email);
+            assertThrows(AcaoInvalida.class, () -> service.enviarConviteTecnico(usuario.getId()));
+        }
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void deveRejeitarAvisoPendenteSemTecnicoOuSemConta() {
+        var pedido = pedido();
+        when(repository.findById(pedido.getId())).thenReturn(Optional.of(pedido));
+
+        assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPendenteAoTecnico(pedido.getId()));
+        pedido.setTecnico(null);
+        assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPendenteAoTecnico(pedido.getId()));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void deveAvisarClienteQuandoPedidoEstiverPronto() throws Exception {
+        var pedido = pedido();
+        pedido.setTitulo("Reparo <finalizado>");
+
+        service.enviarPedidoPronto(pedido);
+
+        var captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender).send(captor.capture());
+        var mensagem = captor.getValue();
+        assertEquals(pedido.getEmailCliente(), mensagem.getAllRecipients()[0].toString());
+        assertEquals("TechFixOrg - Seu pedido está pronto", mensagem.getSubject());
+        var corpo = conteudo(mensagem);
+        assertTrue(corpo.contains("Olá, Maria!"));
+        assertTrue(corpo.contains(pedido.getId().toString()));
+        assertTrue(corpo.contains("Reparo &lt;finalizado&gt;"));
+    }
+
+    @Test
+    void deveRejeitarAvisoDePedidoProntoSemEmailDoCliente() {
+        var pedido = pedido();
+        for (String email : new String[]{null, " "}) {
+            pedido.setEmailCliente(email);
+            assertThrows(AcaoInvalida.class, () -> service.enviarPedidoPronto(pedido));
+        }
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void deveConverterErroDePreparacaoDaMensagem() {
+        var pedido = pedido();
+        pedido.setEmailCliente("maria<");
+
+        var erro = assertThrows(MailPreparationException.class, () -> service.enviarPedidoPronto(pedido));
+        assertInstanceOf(jakarta.mail.MessagingException.class, erro.getCause());
+        verify(mailSender, never()).send(any(MimeMessage.class));
     }
 
     @Test
