@@ -31,6 +31,9 @@ spring:
 
 
 security:
+  admin:
+    email: "${ADMIN_EMAIL:admin@techfix.local}"
+    password: "${ADMIN_PASSWORD:TechFix-Admin-2026!}"
   rate-limit:
     max-entries: ${RATE_LIMIT_MAX_ENTRIES:50000}
     general:

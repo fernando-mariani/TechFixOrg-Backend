@@ -48,7 +48,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/confirmacao-pedido/confirmar").permitAll()
                         .requestMatchers(HttpMethod.GET, "/confirmacao-pedido/confirmar").permitAll()
                         .requestMatchers(HttpMethod.GET, "/tecnico/params").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/tecnico/params").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/tecnico", "/tecnico/params").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/admin", "/admin/**").hasAuthority("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/gerente/tecnicos")

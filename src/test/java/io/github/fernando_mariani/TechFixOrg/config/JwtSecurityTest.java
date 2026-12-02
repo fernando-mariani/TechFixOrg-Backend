@@ -79,6 +79,20 @@ class JwtSecurityTest {
     @MockitoBean
     private TokenRevogadoRepository tokenRevogadoRepository;
 
+    @Test
+    void deveReceberCadastroDeTecnicoPorConviteSemAutenticacao() throws Exception {
+        UUID id = UUID.randomUUID();
+        String token = "convite";
+        var usuario = usuarioExcluido(id);
+        when(tokenTecnicoService.confirmar(token, id)).thenReturn(usuario);
+
+        mvc.perform(post("/tecnico").queryParam("id", id.toString()).queryParam("token", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"categorias\":[\"REDE\"]}"))
+                .andExpect(status().isCreated());
+
+        verify(tokenTecnicoService).confirmar(token, id);
+    }
+
     @ParameterizedTest
     @EnumSource(Role.class)
     void deveConsultarDadosDoUsuarioAutenticado(Role role) throws Exception {

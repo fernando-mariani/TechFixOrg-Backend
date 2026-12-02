@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cadastro de técnico | TechFixOrg</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Segoe UI", system-ui, sans-serif;
+            background: #f5f5ef;
+            color: #192a22;
+            --surface: #fffefa;
+            --line: #dadfd3;
+            --primary: #275743;
+            --primary-hover: #1b4032;
+            --tint: #e8efdd;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            display: grid;
+            min-height: 100svh;
+            place-items: center;
+            margin: 0;
+            padding: 16px;
+        }
+
+        main {
+            width: min(100%, 440px);
+            padding: clamp(20px, 5vw, 36px);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: var(--surface);
+        }
+
+        h1 {
+            margin: 0 0 24px;
+            font-family: "Aptos Display", "Segoe UI", system-ui, sans-serif;
+            font-size: clamp(26px, 7vw, 36px);
+            letter-spacing: -.04em;
+            line-height: 1.1;
+        }
+
+        fieldset {
+            display: grid;
+            gap: 8px;
+            min-inline-size: 0;
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        legend {
+            margin-bottom: 8px;
+            padding: 0;
+            font-size: .875rem;
+            font-weight: 650;
+        }
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-height: 48px;
+            padding: 8px 12px;
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            cursor: pointer;
+        }
+
+        label:has(:checked) {
+            border-color: var(--primary);
+            background: var(--tint);
+        }
+
+        input {
+            flex: none;
+            width: 18px;
+            height: 18px;
+            margin: 0;
+            accent-color: var(--primary);
+        }
+
+        button {
+            width: 100%;
+            min-height: 48px;
+            margin-top: 20px;
+            padding: 8px 16px;
+            border: 1px solid var(--primary);
+            border-radius: 9px;
+            background: var(--primary);
+            color: white;
+            font: inherit;
+            font-weight: 650;
+            cursor: pointer;
+        }
+
+        button:disabled,
+        fieldset:disabled label { cursor: wait; }
+
+        button:disabled {
+            border-color: var(--line);
+            background: #f0f2e9;
+            color: #546259;
+        }
+
+        :focus-visible {
+            outline: 2px solid #237758;
+            outline-offset: 3px;
+        }
+
+        #erro { color: #952f26; }
+        #erro:empty { margin: 0; }
+        #sucesso { margin: 0; }
+
+        @media (hover: hover) and (pointer: fine) {
+            label:has(:enabled):hover { border-color: var(--primary); }
+
+            button:enabled:hover {
+                border-color: var(--primary-hover);
+                background: var(--primary-hover);
+            }
+        }
+
+        @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+            button { transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+            button:enabled:active { transform: scale(.98); }
+        }
+    </style>
+</head>
+<body>
+    <main aria-labelledby="titulo">
+        <h1 id="titulo">Cadastro de técnico</h1>
+        <form method="post" action="{{acao}}">
+            <fieldset>
+                <legend>Categorias de atuação</legend>
+                {{categorias}}
+            </fieldset>
+            <p id="erro" role="alert"></p>
+            <button type="submit">Confirmar</button>
+        </form>
+        <p id="sucesso" role="status" tabindex="-1" hidden>Cadastro de técnico concluído.</p>
+    </main>
+    <script>
+        const formulario = document.querySelector('form');
+        const opcoes = formulario.querySelector('fieldset');
+        const confirmar = formulario.querySelector('button');
+        const erro = document.getElementById('erro');
+        const sucesso = document.getElementById('sucesso');
+        const falhaNoCadastro = 'Não foi possível concluir o cadastro. Tente novamente.';
+
+        opcoes.addEventListener('change', () => {
+            erro.textContent = '';
+        });
+
+        formulario.addEventListener('submit', async (evento) => {
+            evento.preventDefault();
+            if (confirmar.disabled) return;
+
+            const categorias = new FormData(formulario).getAll('categorias');
+            if (categorias.length === 0) {
+                erro.textContent = 'Selecione pelo menos uma categoria.';
+                opcoes.querySelector('input').focus();
+                return;
+            }
+
+            erro.textContent = '';
+            opcoes.disabled = true;
+            confirmar.disabled = true;
+            confirmar.textContent = 'Confirmando…';
+
+            try {
+                const resposta = await fetch(formulario.action, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ categorias }),
+                });
+
+                if (resposta.ok) {
+                    formulario.hidden = true;
+                    sucesso.hidden = false;
+                    sucesso.focus();
+                    return;
+                }
+
+                const dados = await resposta.json().catch(() => null);
+                erro.textContent = typeof dados?.mensagem === 'string' && dados.mensagem
+                    ? dados.mensagem
+                    : falhaNoCadastro;
+            } catch {
+                erro.textContent = falhaNoCadastro;
+            }
+
+            opcoes.disabled = false;
+            confirmar.disabled = false;
+            confirmar.textContent = 'Confirmar';
+            confirmar.focus();
+        });
+    </script>
+</body>
+</html>

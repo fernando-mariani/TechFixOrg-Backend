@@ -18,6 +18,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.*;
 import static org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.TEXT_HTML;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -61,12 +62,12 @@ class TecnicoControllerTest extends ControllerTestSupport {
                 .andExpect(content().contentTypeCompatibleWith(TEXT_HTML))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
-                .andExpect(content().string(containsString("action=\"/tecnico/params\"")))
-                .andExpect(content().string(containsString("name=\"id\" value=\"" + id + "\"")))
-                .andExpect(content().string(containsString("name=\"token\" value=\"&lt;convite&gt;\"")));
+                .andExpect(content().encoding("UTF-8"))
+                .andExpect(content().string(containsString(
+                        "action=\"/tecnico?id=" + id + "&amp;token=%3Cconvite%3E\"")));
         for (var categoria : Categoria.values()) {
             resposta.andExpect(content().string(containsString(
-                    "<option value=\"%s\">%s</option>".formatted(categoria.name(), categoria.name()))));
+                    "type=\"checkbox\" name=\"categorias\" value=\"%s\"".formatted(categoria.name()))));
         }
         verifyNoInteractions(service);
     }
@@ -89,6 +90,24 @@ class TecnicoControllerTest extends ControllerTestSupport {
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(content().string(containsString("Cadastro de técnico concluído")));
         verify(service).criar(id, token, dto);
+    }
+
+    @Test
+    void deveConcluirCadastroComListaJsonEParametrosNaUrl() throws Exception {
+        mvc.perform(post("/tecnico").queryParam("id", id.toString()).queryParam("token", token)
+                        .contentType(APPLICATION_JSON).content("{\"categorias\":[\"HARDWARE\",\"REDE\"]}"))
+                .andExpect(status().isCreated());
+        verify(service).criar(id, token, dto);
+    }
+
+    @Test
+    void deveRejeitarListaJsonSemCategoriasOuComCategoriaInvalida() throws Exception {
+        for (String corpo : List.of("{\"categorias\":[]}", "{\"categorias\":[\"INVALIDA\"]}")) {
+            mvc.perform(post("/tecnico").queryParam("id", id.toString()).queryParam("token", token)
+                            .contentType(APPLICATION_JSON).content(corpo))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
     }
 
     @Test

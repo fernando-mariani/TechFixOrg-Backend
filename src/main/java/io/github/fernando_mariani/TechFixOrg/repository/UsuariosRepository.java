@@ -1,6 +1,7 @@
 package io.github.fernando_mariani.TechFixOrg.repository;
 
 import io.github.fernando_mariani.TechFixOrg.entity.UsuariosEntity;
+import io.github.fernando_mariani.TechFixOrg.enums.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +19,8 @@ public interface UsuariosRepository extends JpaRepository<UsuariosEntity, UUID> 
     Optional<UsuariosEntity> findForUpdateById(UUID id);
 
     boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByRole(Role role);
 
     Optional<UsuariosEntity> findByEmailIgnoreCase(String email);
 
