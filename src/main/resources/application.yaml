@@ -51,3 +51,7 @@ integrations:
 
 api:
   url: ${URL_API_BASE}
+
+springdoc:
+  override-with-generic-response: false
+  default-produces-media-type: application/json
