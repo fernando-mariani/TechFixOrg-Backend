@@ -1,0 +1,50 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: jdbc:postgresql://techfixdb:5432/techfix
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      GMAIL_USERNAME: ${GMAIL_USERNAME:?Defina GMAIL_USERNAME no .env}
+      GMAIL_PASSWORD: ${GMAIL_PASSWORD:?Defina GMAIL_PASSWORD no .env}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
+      FORMS_API_KEY: ${FORMS_API_KEY:?Defina FORMS_API_KEY no .env}
+      URL_API_BASE: ${URL_API_BASE:-http://localhost:8080}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@techfix.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-TechFix-Admin-2026!}
+    depends_on:
+      techfixdb:
+        condition: service_healthy
+
+  techfixdb:
+    image: postgres:16.3
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: techfix
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgresql-commands.txt:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  pgadmin:
+    image: dpage/pgadmin4
+    ports:
+      - "15432:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@adm.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+
+volumes:
+  postgres-data:
+  pgadmin-data:

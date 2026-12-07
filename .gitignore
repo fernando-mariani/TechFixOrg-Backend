@@ -4,6 +4,7 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 docker-commands.txt
+/.env
 
 ### STS ###
 .apt_generated
